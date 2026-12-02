@@ -1,0 +1,31 @@
+# Step 8.2: store as secret alertmanager-user-workload in openshift-user-workload-monitoring
+route:
+  receiver: "null"
+  group_by: [alertname, customer, tool, limit_name]
+  group_wait: 10s
+  group_interval: 2m
+  repeat_interval: 1h
+  routes:
+  - matchers: ['detection=~"D2|D4"']
+    receiver: fraud
+    continue: true              # also falls through to the SOC route below
+  - matchers: ['team="soc"']
+    receiver: soc
+  - matchers: ['team="data-integrity"']
+    receiver: data-integrity
+  - matchers: ['team="platform"']
+    receiver: platform
+inhibit_rules:
+- source_matchers: ['alertname="BankingRailsBypassed"']
+  target_matchers: ['alertname="BankingWriteOrForeignToolAttempt"']
+  equal: [customer]             # one incident, one page
+receivers:
+- name: "null"
+- name: soc
+  webhook_configs: [{url: "http://soc-hook.soc-sim.svc:8080/soc", send_resolved: true}]
+- name: fraud
+  webhook_configs: [{url: "http://soc-hook.soc-sim.svc:8080/fraud"}]
+- name: data-integrity
+  webhook_configs: [{url: "http://soc-hook.soc-sim.svc:8080/data"}]
+- name: platform
+  webhook_configs: [{url: "http://soc-hook.soc-sim.svc:8080/platform", send_resolved: true}]

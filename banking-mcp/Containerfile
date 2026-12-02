@@ -1,0 +1,8 @@
+FROM registry.access.redhat.com/ubi9/python-312
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt   # mcp>=1.10,<2 (2.x renamed FastMCP to MCPServer)
+COPY *.py .
+ENV PYTHONUNBUFFERED=1
+EXPOSE 8000
+CMD ["python", "server.py"]

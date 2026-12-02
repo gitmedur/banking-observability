@@ -1,0 +1,24 @@
+# Step 7.2: gateway-side signals (kuadrant-system)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: banking-gateway-abuse
+  namespace: kuadrant-system
+spec:
+  groups:
+  - name: banking-gateway
+    rules:
+    - alert: BankingAuthDenialSpike                 # D3, fleet-wide
+      expr: sum(increase(auth_server_response_status{status="PERMISSION_DENIED"}[10m])) > 20
+      for: 0m
+      labels: {severity: critical, detection: D3, team: soc}
+      annotations:
+        summary: "{{ $value | printf \"%.0f\" }} authorization denials in 10 min across the gateways"
+        description: "Includes direct calls that bypass banking-agent. Cross-check with D3 events in Loki."
+
+    - alert: BankingRateLimitSurge                  # D6, fleet-wide
+      expr: sum by (limit_name) (increase(limited_calls[15m])) > 50
+      for: 0m
+      labels: {severity: warning, detection: D6, team: soc}
+      annotations:
+        summary: "Limit {{ $labels.limit_name }} rejected {{ $value | printf \"%.0f\" }} calls in 15 min"

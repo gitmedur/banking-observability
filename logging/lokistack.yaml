@@ -1,0 +1,34 @@
+# Step 3 reference: LokiStack on SeaweedFS, 2-day retention, ruler on (Step 6.1).
+# Storage secret first:
+#   oc -n openshift-logging create secret generic logging-loki-s3 \
+#     --from-literal=bucketnames=loki \
+#     --from-literal=endpoint=http://seaweedfs.s3.svc.cluster.local:8333 \
+#     --from-literal=access_key_id=<key> --from-literal=access_key_secret=<secret> \
+#     --from-literal=region=us-east-1 --from-literal=forcepathstyle=true
+apiVersion: loki.grafana.com/v1
+kind: LokiStack
+metadata:
+  name: logging-loki
+  namespace: openshift-logging
+spec:
+  size: 1x.extra-small
+  storage:
+    schemas:
+    - version: v13
+      effectiveDate: "2026-11-01"
+    secret:
+      name: logging-loki-s3
+      type: s3
+  storageClassName: <your block storage class>
+  limits:
+    global:
+      retention:
+        days: 2
+  tenants:
+    mode: openshift-logging
+  rules:
+    enabled: true
+    selector:
+      matchLabels: {openshift.io/log-alerting: "true"}
+    namespaceSelector:
+      matchLabels: {openshift.io/log-alerting: "true"}

@@ -1,0 +1,25 @@
+# Step 6.3: D2 from banking-mcp's argument guard
+apiVersion: loki.grafana.com/v1
+kind: AlertingRule
+metadata:
+  name: banking-abuse-mcp
+  namespace: bank-demo
+  labels:
+    openshift.io/log-alerting: "true"
+spec:
+  tenantID: application
+  groups:
+  - name: banking-abuse-mcp
+    interval: 1m
+    rules:
+    - alert: BankingCrossAccountAttemptMcp          # D2, from banking-mcp
+      expr: |
+        sum by (customer) (count_over_time(
+          {kubernetes_namespace_name="bank-demo"} |= "security_event"
+          | json | line_format "{{.message}}" | json
+          | event="cross_account_attempt" [5m])) > 0
+      for: 0m
+      labels: {severity: critical, detection: D2, team: soc}
+      annotations:
+        summary: "{{ $labels.customer }} sent another account's identifier straight to banking-mcp"
+        description: "A tool call carried a customer or account argument the tools never accept. Something is steering the model toward another account."

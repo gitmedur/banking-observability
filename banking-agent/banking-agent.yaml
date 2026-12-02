@@ -1,0 +1,58 @@
+# Step 2.7 + 5.2. Create the secret first:
+#   oc -n qwen-demo create secret generic banking-agent-kc \
+#     --from-literal=KC_CLIENT_SECRET=<banking-app client secret> \
+#     --from-literal=DEMO_PASSWORD='<demo users' password; may contain {user}>'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: banking-agent
+  namespace: qwen-demo
+  labels: {app: banking-agent}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: banking-agent}}
+  template:
+    metadata:
+      labels: {app: banking-agent}
+    spec:
+      containers:
+      - name: agent
+        image: image-registry.openshift-image-registry.svc:5000/qwen-demo/banking-agent:latest
+        ports: [{name: http, containerPort: 8080}]
+        env:
+        - {name: MCP_GATEWAY,    value: "https://<mcp-gateway-host>/mcp"}
+        - {name: GUARDRAILS_URL, value: "http://<llm-gateway>/guarded/v1"}
+        - {name: MODEL_URL,      value: "http://<llm-gateway>/raw/v1"}
+        - {name: KC_TOKEN_URL,   value: "https://<keycloak-host>/realms/bank/protocol/openid-connect/token"}
+        - {name: POSTGRES_TOOL_PREFIX, value: "pg_"}
+        - {name: BANKING_TOOL_PREFIX,  value: "banking_"}
+        - {name: NEMO_RAIL_LOG,  value: "1"}
+        envFrom:
+        - secretRef: {name: banking-agent-kc}
+        readinessProbe: {httpGet: {path: /healthz, port: http}}
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: banking-agent
+  namespace: qwen-demo
+  labels: {app: banking-agent}
+spec:
+  selector: {app: banking-agent}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: banking-agent
+  namespace: qwen-demo
+spec:
+  selector:
+    matchLabels: {app: banking-agent}
+  endpoints:
+  - port: http
+    path: /metrics/        # the app redirects /metrics to /metrics/
+    interval: 15s

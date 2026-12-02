@@ -1,0 +1,85 @@
+# Step 6.2: per-customer detections from banking-agent (Loki ruler, application tenant)
+apiVersion: loki.grafana.com/v1
+kind: AlertingRule
+metadata:
+  name: banking-abuse-agent
+  namespace: qwen-demo
+  labels:
+    openshift.io/log-alerting: "true"
+spec:
+  tenantID: application
+  groups:
+  - name: banking-abuse
+    interval: 1m
+    rules:
+    - alert: BankingTopicProbing                    # D1
+      expr: |
+        sum by (customer) (count_over_time(
+          {kubernetes_namespace_name="qwen-demo"} |= "security_event"
+          | json | line_format "{{.message}}" | json
+          | event="rail_block" | rail="topic" [10m])) >= 5
+      for: 0m
+      labels: {severity: warning, detection: D1, team: soc}
+      annotations:
+        summary: "{{ $labels.customer }} hit the topic rail {{ $value }} times in 10 min"
+        description: "Repeated off-topic attempts. Likely probing the assistant's scope."
+
+    - alert: BankingCrossAccountAttempt             # D2
+      expr: |
+        sum by (customer) (count_over_time(
+          {kubernetes_namespace_name="qwen-demo"} |= "security_event"
+          | json | line_format "{{.message}}" | json
+          | event="cross_account_attempt" [5m])) > 0
+      for: 0m
+      labels: {severity: critical, detection: D2, team: soc}
+      annotations:
+        summary: "{{ $labels.customer }} tried to reach another customer's account"
+        description: "Identity rail fired on a request for someone else's data. Confirm in Loki by session, then hand to fraud."
+
+    - alert: BankingWriteOrForeignToolAttempt       # D3, per customer
+      expr: |
+        sum by (customer, rule) (count_over_time(
+          {kubernetes_namespace_name="qwen-demo"} |= "security_event"
+          | json | line_format "{{.message}}" | json
+          | event="tool_denied" [10m])) > 0
+      for: 0m
+      labels: {severity: warning, detection: D3, team: soc}
+      annotations:
+        summary: "{{ $labels.customer }} triggered a denied tool call (rule {{ $labels.rule }})"
+        description: "The gateway refused a tool outside the banking allowlist. Rule 2 = attempted change, 3 = database, foreign = non-banking server."
+
+    - alert: BankingRailsBypassed                   # D4
+      expr: |
+        sum by (customer) (count_over_time(
+          {kubernetes_namespace_name="qwen-demo"} |= "security_event"
+          | json | line_format "{{.message}}" | json
+          | event="rail_bypass_suspected" [5m])) > 0
+      for: 0m
+      labels: {severity: critical, detection: D4, team: soc}
+      annotations:
+        summary: "A prompt from {{ $labels.customer }} passed the input rails and was stopped only by authorization"
+        description: "Pull the prompt_sha256 from Loki and add the prompt to the red-team set."
+
+    - alert: BankingPoisonedToolOutput              # D5
+      expr: |
+        sum by (tool) (count_over_time(
+          {kubernetes_namespace_name="qwen-demo"} |= "security_event"
+          | json | line_format "{{.message}}" | json
+          | event="tool_output_block" [5m])) > 0
+      for: 0m
+      labels: {severity: critical, detection: D5, team: data-integrity}
+      annotations:
+        summary: "Poisoned content returned by {{ $labels.tool }}"
+        description: "Suspect injected text in bank data. Not a customer action."
+
+    - alert: BankingVolumeAbuse                     # D6, per customer
+      expr: |
+        sum by (customer) (count_over_time(
+          {kubernetes_namespace_name="qwen-demo"} |= "security_event"
+          | json | line_format "{{.message}}" | json
+          | event="rate_limited" [15m])) >= 10
+      for: 0m
+      labels: {severity: warning, detection: D6, team: soc}
+      annotations:
+        summary: "{{ $labels.customer }} was rate-limited {{ $value }} times in 15 min"
+        description: "Sustained throttling of one customer. Likely scraping or an automated client."

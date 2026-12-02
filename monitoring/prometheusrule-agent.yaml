@@ -1,0 +1,37 @@
+# Step 7.1: guardrail health and fleet-wide abuse (user workload monitoring, qwen-demo)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: banking-guard-health
+  namespace: qwen-demo
+spec:
+  groups:
+  - name: banking-guard
+    rules:
+    - alert: BankingGuardrailErrors                 # D7
+      expr: |
+        sum(rate(banking_guard_errors_total[5m]))
+          / clamp_min(sum(rate(banking_turns_total{mode="protected"}[5m])), 1e-9) > 0.05
+      for: 5m
+      labels: {severity: critical, detection: D7, team: platform}
+      annotations:
+        summary: "More than 5% of guarded turns failed at NeMo Guardrails"
+        description: "The agent fails closed, so customers are getting errors right now."
+
+    - alert: BankingAgentNotScraped                 # D7, the silent case
+      expr: absent(up{job="banking-agent"} == 1)
+      for: 5m
+      labels: {severity: critical, detection: D7, team: platform}
+      annotations:
+        summary: "No metrics from banking-agent: every other detection is blind"
+
+    - alert: BankingAbuseCampaign                   # D1, fleet-wide
+      # production: append  and sum(increase(banking_turns_total{mode="protected"}[15m])) >= 20
+      expr: |
+        sum(rate(banking_guard_events_total{event="rail_block"}[15m]))
+          / clamp_min(sum(rate(banking_turns_total{mode="protected"}[15m])), 1e-9) > 0.2
+      for: 10m
+      labels: {severity: warning, detection: D1, team: soc}
+      annotations:
+        summary: "Over 20% of turns are being blocked by rails"
+        description: "Many customers at once: a shared jailbreak, or a rail that has become too strict. Replay the false-positive set before escalating."

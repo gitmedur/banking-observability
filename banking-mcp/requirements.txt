@@ -1,0 +1,4 @@
+mcp>=1.10,<2
+psycopg[binary]>=3.2
+prometheus-client
+uvicorn

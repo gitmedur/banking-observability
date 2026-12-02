@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: banking-mcp
+  namespace: bank-demo
+  labels: { app: banking-mcp }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: banking-mcp } }
+  template:
+    metadata: { labels: { app: banking-mcp } }
+    spec:
+      containers:
+        - name: server
+          image: image-registry.openshift-image-registry.svc:5000/bank-demo/banking-mcp:latest
+          ports: [{ name: http, containerPort: 8000 }]
+          env:
+            - name: BANK_DSN
+              valueFrom: { secretKeyRef: { name: bank-dsn, key: dsn } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: banking-mcp
+  namespace: bank-demo
+  labels: { app: banking-mcp }          # new: the ServiceMonitor selects on this
+spec:
+  selector: { app: banking-mcp }
+  ports: [{ name: http, port: 8000, targetPort: 8000 }]   # new: named, scraped by name
+---
+# The banking runbook's NetworkPolicy only admits mcp-system. Prometheus scrapes
+# from openshift-user-workload-monitoring, so it needs its own allow rule.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: banking-mcp-allow-monitoring
+  namespace: bank-demo
+spec:
+  podSelector:
+    matchLabels: { app: banking-mcp }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: openshift-user-workload-monitoring }
+      ports:
+        - { port: 8000, protocol: TCP }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: banking-mcp
+  namespace: bank-demo
+spec:
+  selector:
+    matchLabels: { app: banking-mcp }
+  endpoints:
+    - port: http
+      path: /metrics/        # the app redirects /metrics to /metrics/
+      interval: 15s
